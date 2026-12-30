@@ -17,6 +17,11 @@ const props = defineProps<{
   touchOrbitLocked: boolean
 }>()
 
+const emit = defineEmits<{
+  'model-progress': [percent: number | null]
+  'model-ready': []
+}>()
+
 const cameraRef = shallowRef<PerspectiveCamera | null>(null)
 const controlsRef = shallowRef<{ instance: ThreeOrbitControls | null } | null>(null)
 
@@ -35,8 +40,6 @@ const touchConfig = {
 function syncCanvasTouchAction() {
   const controls = controlsRef.value?.instance
   if (controls?.domElement) {
-    // Allow native vertical touch scrolling (`pan-y`) while horizontal touch drags orbit the bottle.
-    // Toggling `touchOrbitLocked` switches to `none` for full 2D vertical + horizontal touch tilt.
     controls.domElement.style.touchAction = props.touchOrbitLocked ? 'none' : 'pan-y'
   }
 }
@@ -81,7 +84,6 @@ onBeforeRender(({ delta }) => {
   const controls = controlsRef.value?.instance
   if (!camera || !controls) return
 
-  // Re-ensure touchAction stays synced after controls connect
   const expectedTouchAction = props.touchOrbitLocked ? 'none' : 'pan-y'
   if (controls.domElement && controls.domElement.style.touchAction !== expectedTouchAction) {
     controls.domElement.style.touchAction = expectedTouchAction
@@ -89,7 +91,6 @@ onBeforeRender(({ delta }) => {
 
   const rig = props.scrollRig
 
-  // When GSAP ScrollTrigger updates, hand camera travel back to scroll choreography
   if (rig.scrollVersion !== lastScrollVersion) {
     lastScrollVersion = rig.scrollVersion
     scrollDrivenCam = true
@@ -111,7 +112,6 @@ onBeforeRender(({ delta }) => {
 </script>
 
 <template>
-  <!-- Perspective camera framing the product across scroll sections -->
   <TresPerspectiveCamera
     ref="cameraRef"
     :position="[scrollRig.camX, scrollRig.camY, scrollRig.camZ]"
@@ -120,7 +120,6 @@ onBeforeRender(({ delta }) => {
     :far="100"
   />
 
-  <!-- Drag-to-rotate controls (mouse + touch) with damping, limited vertical angle, and no zoom -->
   <OrbitControls
     ref="controlsRef"
     :target="[scrollRig.targetX, scrollRig.targetY, scrollRig.targetZ]"
@@ -137,13 +136,10 @@ onBeforeRender(({ delta }) => {
     @end="handleControlsEnd"
   />
 
-  <!-- Soft studio lighting & local reflection environment -->
   <StudioLighting />
 
-  <!-- Subtle atmospheric depth blending the studio horizon -->
   <TresFog :args="['#ebe6df', 9, 22]" />
 
-  <!-- Seamless studio surface -->
   <TresMesh :position="[0, -0.002, 0]" :rotation="[-Math.PI / 2, 0, 0]">
     <TresCircleGeometry :args="[16, 64]" />
     <TresMeshStandardMaterial
@@ -153,7 +149,6 @@ onBeforeRender(({ delta }) => {
     />
   </TresMesh>
 
-  <!-- Soft grounded contact shadow tracking the bottle across all scroll positions -->
   <TresGroup :position="[0, 0.002, 0]">
     <ContactShadows
       :opacity="0.52"
@@ -165,7 +160,6 @@ onBeforeRender(({ delta }) => {
     />
   </TresGroup>
 
-  <!-- Glass perfume bottle with scroll choreography, smooth colour transitions & pausable idle rotation -->
   <PerfumeBottle
     :liquid-color="swatch.liquidHex"
     :meniscus-color="swatch.meniscusHex"
@@ -173,5 +167,7 @@ onBeforeRender(({ delta }) => {
     :paused="isInteracting"
     :reduced-motion="reducedMotion"
     :scroll-rig="scrollRig"
+    @model-progress="emit('model-progress', $event)"
+    @model-ready="emit('model-ready')"
   />
 </template>

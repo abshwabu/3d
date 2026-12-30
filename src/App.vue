@@ -1,17 +1,30 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { TresCanvas } from '@tresjs/core'
-import { ACESFilmicToneMapping } from 'three'
-import PerfumeScene from './components/PerfumeScene.vue'
+import { computed, defineAsyncComponent, ref } from 'vue'
 import ColorSwatches from './components/ColorSwatches.vue'
 import ScrollSections from './components/ScrollSections.vue'
+import SceneLoader from './components/SceneLoader.vue'
+import StaticProductFallback from './components/StaticProductFallback.vue'
 import { FRAGRANCE_SWATCHES } from './constants/fragrances'
 import { useReducedMotion } from './composables/useReducedMotion'
 import { useScrollChoreography } from './composables/useScrollChoreography'
+import { detectWebGLSupport } from './utils/webgl'
 
 const storyRef = ref<HTMLElement | null>(null)
 const activeSwatchId = ref(FRAGRANCE_SWATCHES[0].id)
 const touchOrbitLocked = ref(false)
+
+const webglAvailable = ref(detectWebGLSupport())
+const isSceneReady = ref(false)
+const loadProgress = ref<number | null>(null)
+
+const LazyStudioCanvas = defineAsyncComponent({
+  loader: () => import('./components/StudioCanvas.vue'),
+  onError(_error, _retry, fail) {
+    webglAvailable.value = false
+    isSceneReady.value = true
+    fail()
+  },
+})
 
 const { prefersReducedMotion } = useReducedMotion()
 const { rig: scrollRig, activeSection } = useScrollChoreography(storyRef)
@@ -21,32 +34,58 @@ const activeSwatch = computed(
     FRAGRANCE_SWATCHES.find((swatch) => swatch.id === activeSwatchId.value) ??
     FRAGRANCE_SWATCHES[0],
 )
+
+const showLoader = computed(() => webglAvailable.value && !isSceneReady.value)
+
+function handleSceneReady() {
+  isSceneReady.value = true
+}
+
+function handleLoadProgress(percent: number | null) {
+  loadProgress.value = percent
+}
+
+function handleWebGLLost() {
+  webglAvailable.value = false
+  isSceneReady.value = true
+}
 </script>
 
 <template>
-  <!-- Fixed full-screen 3D studio canvas behind the scrollable story -->
+  <!-- Fixed full-screen stage: lazy-loaded 3D canvas or static fallback if WebGL is unavailable -->
   <div
     class="canvas-stage"
-    :class="{ 'is-touch-locked': touchOrbitLocked }"
+    :class="{
+      'is-touch-locked': touchOrbitLocked && webglAvailable,
+      'is-static': !webglAvailable,
+    }"
   >
-    <TresCanvas
-      window-size
-      :dpr="[1, 2]"
-      clear-color="#ebe6df"
-      :tone-mapping="ACESFilmicToneMapping"
-      :tone-mapping-exposure="1.05"
-      antialias
-    >
-      <PerfumeScene
-        :swatch="activeSwatch"
-        :scroll-rig="scrollRig"
-        :reduced-motion="prefersReducedMotion"
-        :touch-orbit-locked="touchOrbitLocked"
-      />
-    </TresCanvas>
+    <LazyStudioCanvas
+      v-if="webglAvailable"
+      :swatch="activeSwatch"
+      :scroll-rig="scrollRig"
+      :reduced-motion="prefersReducedMotion"
+      :touch-orbit-locked="touchOrbitLocked"
+      @ready="handleSceneReady"
+      @load-progress="handleLoadProgress"
+      @webgl-lost="handleWebGLLost"
+    />
+    <StaticProductFallback
+      v-else
+      :swatch="activeSwatch"
+    />
   </div>
 
-  <!-- Three scrollable editorial sections over the fixed canvas -->
+  <!-- Studio loading indicator while the lazy 3D bundle or GLB model loads -->
+  <Transition name="loader-fade">
+    <SceneLoader
+      v-if="showLoader"
+      :progress="loadProgress"
+      :label="loadProgress !== null ? 'Loading 3D model' : 'Loading 3D studio'"
+    />
+  </Transition>
+
+  <!-- Three scrollable editorial sections over the fixed stage -->
   <main ref="storyRef" class="scroll-story">
     <ScrollSections
       :active-swatch="activeSwatch"
@@ -80,7 +119,11 @@ const activeSwatch = computed(
   touch-action: none;
 }
 
-.canvas-stage:active {
+.canvas-stage.is-static {
+  cursor: default;
+}
+
+.canvas-stage:not(.is-static):active {
   cursor: grabbing;
 }
 
@@ -89,5 +132,22 @@ const activeSwatch = computed(
   z-index: 2;
   width: 100%;
   pointer-events: none;
+}
+
+.loader-fade-enter-active,
+.loader-fade-leave-active {
+  transition: opacity 0.35s ease;
+}
+
+.loader-fade-enter-from,
+.loader-fade-leave-to {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loader-fade-enter-active,
+  .loader-fade-leave-active {
+    transition: none;
+  }
 }
 </style>
