@@ -1,29 +1,71 @@
 <script setup lang="ts">
+import { onBeforeUnmount, ref } from 'vue'
 import { ContactShadows, OrbitControls } from '@tresjs/cientos'
+import { TOUCH } from 'three'
 import StudioLighting from './StudioLighting.vue'
 import PerfumeBottle from './PerfumeBottle.vue'
+import type { FragranceSwatch } from '../constants/fragrances'
+
+defineProps<{
+  swatch: FragranceSwatch
+}>()
+
+const isInteracting = ref(false)
+let resumeTimeout: ReturnType<typeof setTimeout> | null = null
+
+const touchConfig = {
+  ONE: TOUCH.ROTATE,
+}
+
+function handleControlsStart() {
+  if (resumeTimeout !== null) {
+    clearTimeout(resumeTimeout)
+    resumeTimeout = null
+  }
+  isInteracting.value = true
+}
+
+function handleControlsEnd() {
+  if (resumeTimeout !== null) {
+    clearTimeout(resumeTimeout)
+  }
+  resumeTimeout = setTimeout(() => {
+    isInteracting.value = false
+    resumeTimeout = null
+  }, 1200)
+}
+
+onBeforeUnmount(() => {
+  if (resumeTimeout !== null) {
+    clearTimeout(resumeTimeout)
+  }
+})
 </script>
 
 <template>
   <!-- Perspective camera framing the product in the studio -->
   <TresPerspectiveCamera
-    :position="[0.9, 1.9, 5.2]"
+    :position="[0.95, 1.95, 5.8]"
     :fov="36"
     :near="0.1"
     :far="100"
-    :look-at="[0, 1.25, 0]"
+    :look-at="[0, 1.12, 0]"
   />
 
-  <!-- Smooth interactive studio camera controls -->
+  <!-- Drag-to-rotate controls (mouse + touch) with damping, limited vertical angle, and no zoom -->
   <OrbitControls
-    :target="[0, 1.25, 0]"
+    :target="[0, 1.12, 0]"
+    :enable-rotate="true"
     :enable-damping="true"
-    :damping-factor="0.05"
+    :damping-factor="0.06"
+    :rotate-speed="0.75"
+    :enable-zoom="false"
     :enable-pan="false"
-    :min-distance="3"
-    :max-distance="9"
-    :min-polar-angle="0.25"
-    :max-polar-angle="Math.PI / 2 - 0.04"
+    :min-polar-angle="0.62"
+    :max-polar-angle="Math.PI / 2 - 0.08"
+    :touches="touchConfig"
+    @start="handleControlsStart"
+    @end="handleControlsEnd"
   />
 
   <!-- Soft studio lighting & local reflection environment -->
@@ -54,6 +96,11 @@ import PerfumeBottle from './PerfumeBottle.vue'
     />
   </TresGroup>
 
-  <!-- Placeholder product: glass perfume bottle built from primitive shapes -->
-  <PerfumeBottle />
+  <!-- Glass perfume bottle with smooth liquid colour transitions & pausable idle rotation -->
+  <PerfumeBottle
+    :liquid-color="swatch.liquidHex"
+    :meniscus-color="swatch.meniscusHex"
+    :attenuation-color="swatch.attenuationHex"
+    :paused="isInteracting"
+  />
 </template>

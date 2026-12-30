@@ -1,10 +1,51 @@
 <script setup lang="ts">
-import { onBeforeUnmount, shallowRef } from 'vue'
+import { onBeforeUnmount, shallowRef, watch } from 'vue'
 import { useLoop } from '@tresjs/core'
-import { CanvasTexture, SRGBColorSpace } from 'three'
-import type { Group } from 'three'
+import { CanvasTexture, Color, SRGBColorSpace } from 'three'
+import type { Group, MeshPhysicalMaterial } from 'three'
+
+const props = defineProps<{
+  liquidColor: string
+  meniscusColor: string
+  attenuationColor: string
+  paused: boolean
+}>()
+
+const IDLE_ROTATION_SPEED = 0.22
 
 const bottleRef = shallowRef<Group | null>(null)
+const liquidMaterialRef = shallowRef<MeshPhysicalMaterial | null>(null)
+const meniscusMaterialRef = shallowRef<MeshPhysicalMaterial | null>(null)
+const bodyGlassMaterialRef = shallowRef<MeshPhysicalMaterial | null>(null)
+const shoulderGlassMaterialRef = shallowRef<MeshPhysicalMaterial | null>(null)
+
+const initialLiquidColor = props.liquidColor
+const initialMeniscusColor = props.meniscusColor
+const initialAttenuationColor = props.attenuationColor
+
+const targetLiquidColor = new Color(props.liquidColor)
+const targetMeniscusColor = new Color(props.meniscusColor)
+const targetAttenuationColor = new Color(props.attenuationColor)
+
+let currentRotationSpeed = IDLE_ROTATION_SPEED
+
+watch(
+  () => [props.liquidColor, props.meniscusColor, props.attenuationColor],
+  ([liquid, meniscus, attenuation]) => {
+    targetLiquidColor.set(liquid)
+    targetMeniscusColor.set(meniscus)
+    targetAttenuationColor.set(attenuation)
+  },
+)
+
+watch(
+  () => props.paused,
+  (isPaused) => {
+    if (isPaused) {
+      currentRotationSpeed = 0
+    }
+  },
+)
 
 function createLabelTexture(): CanvasTexture {
   const canvas = document.createElement('canvas')
@@ -63,10 +104,22 @@ onBeforeUnmount(() => {
 
 const { onBeforeRender } = useLoop()
 
-onBeforeRender(({ elapsed }) => {
-  if (bottleRef.value) {
-    bottleRef.value.rotation.y = Math.sin(elapsed * 0.45) * 0.36
+onBeforeRender(({ delta }) => {
+  const safeDelta = Math.min(delta, 0.1)
+
+  // Slow continuous idle rotation that pauses during user interaction and eases back in
+  if (bottleRef.value && !props.paused) {
+    const speedFactor = 1 - Math.exp(-safeDelta * 3.5)
+    currentRotationSpeed += (IDLE_ROTATION_SPEED - currentRotationSpeed) * speedFactor
+    bottleRef.value.rotation.y += safeDelta * currentRotationSpeed
   }
+
+  // Smooth exponential color interpolation for the liquid, meniscus, and glass tint
+  const colorFactor = 1 - Math.exp(-safeDelta * 5.5)
+  liquidMaterialRef.value?.color.lerp(targetLiquidColor, colorFactor)
+  meniscusMaterialRef.value?.color.lerp(targetMeniscusColor, colorFactor)
+  bodyGlassMaterialRef.value?.attenuationColor.lerp(targetAttenuationColor, colorFactor)
+  shoulderGlassMaterialRef.value?.attenuationColor.lerp(targetAttenuationColor, colorFactor)
 })
 </script>
 
@@ -94,6 +147,7 @@ onBeforeRender(({ elapsed }) => {
     <TresMesh :position="[0, 0.99, 0]">
       <TresCylinderGeometry :args="[0.72, 0.69, 1.46, 64]" />
       <TresMeshPhysicalMaterial
+        ref="bodyGlassMaterialRef"
         color="#ffffff"
         :transmission="0.96"
         :roughness="0.03"
@@ -102,7 +156,7 @@ onBeforeRender(({ elapsed }) => {
         :thickness="0.85"
         :clearcoat="1"
         :clearcoat-roughness="0.025"
-        attenuation-color="#f3e6d3"
+        :attenuation-color="initialAttenuationColor"
         :attenuation-distance="2.6"
         :env-map-intensity="1.55"
       />
@@ -112,6 +166,7 @@ onBeforeRender(({ elapsed }) => {
     <TresMesh :position="[0, 1.72, 0]" :scale="[1, 0.34, 1]">
       <TresSphereGeometry :args="[0.72, 64, 32, 0, Math.PI * 2, 0, Math.PI * 0.5]" />
       <TresMeshPhysicalMaterial
+        ref="shoulderGlassMaterialRef"
         color="#ffffff"
         :transmission="0.96"
         :roughness="0.03"
@@ -120,7 +175,7 @@ onBeforeRender(({ elapsed }) => {
         :thickness="0.65"
         :clearcoat="1"
         :clearcoat-roughness="0.025"
-        attenuation-color="#f3e6d3"
+        :attenuation-color="initialAttenuationColor"
         :attenuation-distance="2.6"
         :env-map-intensity="1.55"
       />
@@ -142,11 +197,12 @@ onBeforeRender(({ elapsed }) => {
       />
     </TresMesh>
 
-    <!-- Inner amber-gold fragrance liquid (opaque so it refracts cleanly through the outer glass) -->
+    <!-- Inner fragrance liquid (opaque so it refracts cleanly through the outer glass) -->
     <TresMesh :position="[0, 0.87, 0]">
       <TresCylinderGeometry :args="[0.60, 0.57, 1.16, 48]" />
       <TresMeshPhysicalMaterial
-        color="#cf8634"
+        ref="liquidMaterialRef"
+        :color="initialLiquidColor"
         :roughness="0.1"
         :metalness="0.06"
         :clearcoat="1"
@@ -160,7 +216,8 @@ onBeforeRender(({ elapsed }) => {
     <TresMesh :position="[0, 1.452, 0]" :rotation="[-Math.PI / 2, 0, 0]">
       <TresCircleGeometry :args="[0.598, 48]" />
       <TresMeshPhysicalMaterial
-        color="#e5ae63"
+        ref="meniscusMaterialRef"
+        :color="initialMeniscusColor"
         :roughness="0.05"
         :metalness="0.1"
         :clearcoat="1"
