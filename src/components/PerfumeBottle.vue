@@ -26,7 +26,6 @@ const IDLE_ROTATION_SPEED = 0.22
 
 const bottleRef = shallowRef<Group | null>(null)
 const loadedModel = shallowRef<LoadedProductModel | null>(null)
-const usePrimitives = shallowRef(!HAS_PRODUCT_MODEL)
 
 const liquidMaterialRef = shallowRef<MeshPhysicalMaterial | null>(null)
 const meniscusMaterialRef = shallowRef<MeshPhysicalMaterial | null>(null)
@@ -109,9 +108,7 @@ function createLabelTexture(): CanvasTexture {
   return texture
 }
 
-const labelTexture = shallowRef<CanvasTexture | null>(
-  HAS_PRODUCT_MODEL ? null : createLabelTexture(),
-)
+const labelTexture = createLabelTexture()
 
 onMounted(async () => {
   if (!HAS_PRODUCT_MODEL) {
@@ -132,13 +129,11 @@ onMounted(async () => {
     }
 
     loadedModel.value = model
-    usePrimitives.value = false
     emit('model-progress', 100)
   } catch {
-    // Gracefully fall back to the primitive bottle if product.glb cannot be loaded or parsed
+    // Keep the primitive bottle rendered if product.glb is missing, HTML, or invalid
     if (!isUnmounted) {
-      labelTexture.value = labelTexture.value ?? createLabelTexture()
-      usePrimitives.value = true
+      loadedModel.value = null
     }
   } finally {
     if (!isUnmounted) {
@@ -149,8 +144,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   isUnmounted = true
-  labelTexture.value?.dispose()
-  labelTexture.value = null
+  labelTexture.dispose()
   loadedModel.value?.dispose()
   loadedModel.value = null
 })
@@ -198,11 +192,11 @@ onBeforeRender(({ delta }) => {
     ref="bottleRef"
     :position="[scrollRig.bottleX, scrollRig.bottleY, scrollRig.bottleZ]"
   >
-    <!-- Loaded /public/models/product.glb (with Draco decompression) when present -->
+    <!-- Validated /public/models/product.glb (with Draco decompression) when present -->
     <primitive v-if="loadedModel" :object="loadedModel.scene" />
 
-    <!-- Fallback primitive perfume bottle when product.glb is not provided -->
-    <template v-else-if="usePrimitives">
+    <!-- Primitive bottle always renders as a single TresGroup whenever no valid GLB is loaded -->
+    <TresGroup v-else>
       <!-- Heavy solid crystal base -->
       <TresMesh :position="[0, 0.13, 0]">
         <TresCylinderGeometry :args="[0.69, 0.65, 0.26, 64]" />
@@ -313,7 +307,7 @@ onBeforeRender(({ delta }) => {
       </TresMesh>
 
       <!-- Curved minimalist paper label on the front face -->
-      <TresMesh v-if="labelTexture" :position="[0, 1.02, 0]" :render-order="2">
+      <TresMesh :position="[0, 1.02, 0]" :render-order="2">
         <TresCylinderGeometry
           :args="[0.726, 0.713, 0.68, 48, 1, true, -0.5, 1.0]"
         />
@@ -402,6 +396,6 @@ onBeforeRender(({ delta }) => {
           :env-map-intensity="1.4"
         />
       </TresMesh>
-    </template>
+    </TresGroup>
   </TresGroup>
 </template>

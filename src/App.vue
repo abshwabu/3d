@@ -13,14 +13,18 @@ const storyRef = ref<HTMLElement | null>(null)
 const activeSwatchId = ref(FRAGRANCE_SWATCHES[0].id)
 const touchOrbitLocked = ref(false)
 
-const webglAvailable = ref(detectWebGLSupport())
+// Static fallback is shown only when creating a WebGL context actually fails
+const webglSupported = ref(detectWebGLSupport())
 const isSceneReady = ref(false)
 const loadProgress = ref<number | null>(null)
 
 const LazyStudioCanvas = defineAsyncComponent({
   loader: () => import('./components/StudioCanvas.vue'),
-  onError(_error, _retry, fail) {
-    webglAvailable.value = false
+  onError(_error, retry, fail, attempts) {
+    if (attempts <= 2) {
+      retry()
+      return
+    }
     isSceneReady.value = true
     fail()
   },
@@ -35,7 +39,7 @@ const activeSwatch = computed(
     FRAGRANCE_SWATCHES[0],
 )
 
-const showLoader = computed(() => webglAvailable.value && !isSceneReady.value)
+const showLoader = computed(() => webglSupported.value && !isSceneReady.value)
 
 function handleSceneReady() {
   isSceneReady.value = true
@@ -45,30 +49,30 @@ function handleLoadProgress(percent: number | null) {
   loadProgress.value = percent
 }
 
-function handleWebGLLost() {
-  webglAvailable.value = false
+function handleWebGLFailed() {
+  webglSupported.value = false
   isSceneReady.value = true
 }
 </script>
 
 <template>
-  <!-- Fixed full-screen stage: lazy-loaded 3D canvas or static fallback if WebGL is unavailable -->
+  <!-- Fixed full-screen stage: lazy-loaded 3D canvas, or static fallback only if WebGL context creation fails -->
   <div
     class="canvas-stage"
     :class="{
-      'is-touch-locked': touchOrbitLocked && webglAvailable,
-      'is-static': !webglAvailable,
+      'is-touch-locked': touchOrbitLocked && webglSupported,
+      'is-static': !webglSupported,
     }"
   >
     <LazyStudioCanvas
-      v-if="webglAvailable"
+      v-if="webglSupported"
       :swatch="activeSwatch"
       :scroll-rig="scrollRig"
       :reduced-motion="prefersReducedMotion"
       :touch-orbit-locked="touchOrbitLocked"
       @ready="handleSceneReady"
       @load-progress="handleLoadProgress"
-      @webgl-lost="handleWebGLLost"
+      @webgl-failed="handleWebGLFailed"
     />
     <StaticProductFallback
       v-else

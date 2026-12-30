@@ -17,12 +17,13 @@ defineProps<{
 const emit = defineEmits<{
   ready: []
   'load-progress': [percent: number | null]
-  'webgl-lost': []
+  'webgl-failed': []
 }>()
 
 let rendererReady = false
 let modelReady = false
 let attachedCanvas: HTMLCanvasElement | null = null
+let contextLostTimer: ReturnType<typeof setTimeout> | null = null
 
 function checkFullyReady() {
   if (rendererReady && modelReady) {
@@ -30,9 +31,28 @@ function checkFullyReady() {
   }
 }
 
+function clearContextLostTimer() {
+  if (contextLostTimer !== null) {
+    clearTimeout(contextLostTimer)
+    contextLostTimer = null
+  }
+}
+
 function handleContextLost(event: Event) {
+  // Prevent default so the browser can restore the WebGL context if loss is transient
   event.preventDefault()
-  emit('webgl-lost')
+  clearContextLostTimer()
+  contextLostTimer = setTimeout(() => {
+    emit('webgl-failed')
+  }, 3000)
+}
+
+function handleContextRestored() {
+  clearContextLostTimer()
+}
+
+function handleRendererError() {
+  emit('webgl-failed')
 }
 
 function handleCanvasReady(ctx: TresContext) {
@@ -40,6 +60,7 @@ function handleCanvasReady(ctx: TresContext) {
   if (domElement instanceof HTMLCanvasElement) {
     attachedCanvas = domElement
     attachedCanvas.addEventListener('webglcontextlost', handleContextLost)
+    attachedCanvas.addEventListener('webglcontextrestored', handleContextRestored)
   }
   rendererReady = true
   checkFullyReady()
@@ -51,7 +72,9 @@ function handleModelReady() {
 }
 
 onBeforeUnmount(() => {
+  clearContextLostTimer()
   attachedCanvas?.removeEventListener('webglcontextlost', handleContextLost)
+  attachedCanvas?.removeEventListener('webglcontextrestored', handleContextRestored)
   attachedCanvas = null
 })
 </script>
@@ -64,7 +87,13 @@ onBeforeUnmount(() => {
     :tone-mapping="ACESFilmicToneMapping"
     :tone-mapping-exposure="1.05"
     antialias
+    :style="{
+      width: '100%',
+      height: '100%',
+      touchAction: touchOrbitLocked ? 'none' : 'pan-y',
+    }"
     @ready="handleCanvasReady"
+    @error="handleRendererError"
   >
     <PerfumeScene
       :swatch="swatch"

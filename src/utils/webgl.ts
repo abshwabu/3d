@@ -1,31 +1,20 @@
+/**
+ * Checks strictly whether the browser can create a WebGL context.
+ * Returns false only when WebGL context creation actually fails.
+ */
 export function detectWebGLSupport(): boolean {
   if (typeof window === 'undefined' || typeof document === 'undefined') {
-    return false
-  }
-
-  // Allow explicit fallback verification via ?webgl=0
-  const params = new URLSearchParams(window.location.search)
-  if (params.get('webgl') === '0') {
-    return false
-  }
-
-  if (!window.WebGLRenderingContext && !window.WebGL2RenderingContext) {
     return false
   }
 
   try {
     const canvas = document.createElement('canvas')
     const gl =
-      canvas.getContext('webgl2', { failIfMajorPerformanceCaveat: false }) ??
-      canvas.getContext('webgl', { failIfMajorPerformanceCaveat: false })
+      canvas.getContext('webgl2') ??
+      canvas.getContext('webgl') ??
+      canvas.getContext('experimental-webgl')
 
-    if (!gl) {
-      return false
-    }
-
-    // Release the probe context immediately so we do not hold an extra WebGL context
-    gl.getExtension('WEBGL_lose_context')?.loseContext()
-    return true
+    return gl !== null
   } catch {
     return false
   }
