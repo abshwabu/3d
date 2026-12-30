@@ -3,12 +3,15 @@ import { onBeforeUnmount, shallowRef, watch } from 'vue'
 import { useLoop } from '@tresjs/core'
 import { CanvasTexture, Color, SRGBColorSpace } from 'three'
 import type { Group, MeshPhysicalMaterial } from 'three'
+import type { ScrollRigState } from '../composables/useScrollChoreography'
 
 const props = defineProps<{
   liquidColor: string
   meniscusColor: string
   attenuationColor: string
   paused: boolean
+  reducedMotion: boolean
+  scrollRig: ScrollRigState
 }>()
 
 const IDLE_ROTATION_SPEED = 0.22
@@ -27,7 +30,8 @@ const targetLiquidColor = new Color(props.liquidColor)
 const targetMeniscusColor = new Color(props.meniscusColor)
 const targetAttenuationColor = new Color(props.attenuationColor)
 
-let currentRotationSpeed = IDLE_ROTATION_SPEED
+let idleRotationY = 0
+let currentRotationSpeed = props.reducedMotion ? 0 : IDLE_ROTATION_SPEED
 
 watch(
   () => [props.liquidColor, props.meniscusColor, props.attenuationColor],
@@ -39,9 +43,9 @@ watch(
 )
 
 watch(
-  () => props.paused,
-  (isPaused) => {
-    if (isPaused) {
+  () => props.paused || props.reducedMotion,
+  (shouldPause) => {
+    if (shouldPause) {
       currentRotationSpeed = 0
     }
   },
@@ -106,16 +110,26 @@ const { onBeforeRender } = useLoop()
 
 onBeforeRender(({ delta }) => {
   const safeDelta = Math.min(delta, 0.1)
+  const rig = props.scrollRig
 
-  // Slow continuous idle rotation that pauses during user interaction and eases back in
-  if (bottleRef.value && !props.paused) {
-    const speedFactor = 1 - Math.exp(-safeDelta * 3.5)
-    currentRotationSpeed += (IDLE_ROTATION_SPEED - currentRotationSpeed) * speedFactor
-    bottleRef.value.rotation.y += safeDelta * currentRotationSpeed
+  if (bottleRef.value) {
+    if (!props.paused && !props.reducedMotion) {
+      const speedFactor = 1 - Math.exp(-safeDelta * 3.5)
+      currentRotationSpeed += (IDLE_ROTATION_SPEED - currentRotationSpeed) * speedFactor
+      idleRotationY += safeDelta * currentRotationSpeed
+    }
+
+    const transformFactor = props.reducedMotion ? 1 : 1 - Math.exp(-safeDelta * 8)
+
+    bottleRef.value.position.x += (rig.bottleX - bottleRef.value.position.x) * transformFactor
+    bottleRef.value.position.y += (rig.bottleY - bottleRef.value.position.y) * transformFactor
+    bottleRef.value.position.z += (rig.bottleZ - bottleRef.value.position.z) * transformFactor
+    bottleRef.value.rotation.y = rig.bottleRotY + idleRotationY
+    bottleRef.value.rotation.z += (rig.bottleTiltZ - bottleRef.value.rotation.z) * transformFactor
   }
 
-  // Smooth exponential color interpolation for the liquid, meniscus, and glass tint
-  const colorFactor = 1 - Math.exp(-safeDelta * 5.5)
+  // Smooth exponential color interpolation (instant when user prefers reduced motion)
+  const colorFactor = props.reducedMotion ? 1 : 1 - Math.exp(-safeDelta * 5.5)
   liquidMaterialRef.value?.color.lerp(targetLiquidColor, colorFactor)
   meniscusMaterialRef.value?.color.lerp(targetMeniscusColor, colorFactor)
   bodyGlassMaterialRef.value?.attenuationColor.lerp(targetAttenuationColor, colorFactor)
@@ -124,7 +138,10 @@ onBeforeRender(({ delta }) => {
 </script>
 
 <template>
-  <TresGroup ref="bottleRef" :position="[0, 0, 0]">
+  <TresGroup
+    ref="bottleRef"
+    :position="[scrollRig.bottleX, scrollRig.bottleY, scrollRig.bottleZ]"
+  >
     <!-- Heavy solid crystal base -->
     <TresMesh :position="[0, 0.13, 0]">
       <TresCylinderGeometry :args="[0.69, 0.65, 0.26, 64]" />
